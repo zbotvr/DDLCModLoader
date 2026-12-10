@@ -402,6 +402,13 @@ code {
   cursor: pointer;
 }
 
+.upload-dropzone__hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
 /* ----------------------------------------------------------------------------
    6. Game view + canvas
    ------------------------------------------------------------------------- */
