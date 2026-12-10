@@ -5,6 +5,7 @@
      1.  Curated mod catalog (data + DOM rendering)
      2.  URL query parameter (?mod=mod-id) deep-linking
      3.  Local mod upload (drag & drop + file picker -> Blob URL)
+     3b. game.zip URL resolution helpers (.zip passthrough, .rpa -> wrap)
      4.  Ren'Py Web runtime bootstrap (intercept Module / gameZipURL)
      5.  Loading overlay + progress bar (hooks into Module.setStatus)
      6.  View switching (catalog <-> game)
@@ -14,6 +15,16 @@
             - importSavesFromBackup()    <- .zip / .json upload
      9.  Toast notifications
     10.  Boot
+
+   SUPPORTED MOD FORMATS
+   ---------------------
+     .zip  Used as-is. Must be a proper Ren'Py game.zip (a zip whose top
+           level contains a game/ folder with at least one .rpyc / .rpy).
+     .rpa  Ren'Py Archive. Auto-wrapped client-side into a synthetic
+           game.zip containing game/<filename>.rpa. Ren'Py scans every
+           .rpa in game/ at startup and loads any scripts inside, so a
+           standalone .rpa that bundles its own .rpyc scripts boots fine.
+           Wrapping uses JSZip (loaded from CDN); no server round-trip.
 
    ASSUMPTIONS ABOUT THE REN'PY 8 WEB BUILD
    ----------------------------------------
@@ -83,7 +94,7 @@
       id: 'example-firstrun',
       title: 'Example: First Launch',
       author: 'Demo Author',
-      description: 'A placeholder curated mod entry. Replace this URL with your own hosted game.zip.',
+      description: 'A placeholder curated mod entry shipped as a Ren\u2019Py game.zip. Replace this URL with your own hosted game.zip.',
       url: 'runtime/example-game.zip',
       thumb: ''  // empty -> gradient placeholder
     },
@@ -91,8 +102,16 @@
       id: 'example-spook',
       title: 'Example: Spooky Route',
       author: 'Demo Author',
-      description: 'Another placeholder. Curated mods load instantly because their game.zip is already online.',
+      description: 'Another placeholder game.zip. Curated mods load instantly because they are already online.',
       url: 'runtime/example-spooky.zip',
+      thumb: ''
+    },
+    {
+      id: 'example-rpa',
+      title: 'Example: .rpa Archive Mod',
+      author: 'Demo Author',
+      description: 'A placeholder mod shipped as a .rpa archive. The launcher fetches it and auto-wraps it into a game.zip (game/<file>.rpa) entirely in your browser before booting Ren\u2019Py.',
+      url: 'runtime/example-mod.rpa',
       thumb: ''
     }
   ];
@@ -197,6 +216,15 @@
 
   /* =========================================================================
      3. Local mod upload (drag & drop / file picker -> Blob URL)
+     ------------------------------------------------------------------------
+     Accepted formats:
+       .zip  -> used as-is (assumed to already be a proper Ren'Py game.zip,
+                i.e. a zip whose top level contains a game/ folder).
+       .rpa  -> auto-wrapped into a synthetic game.zip whose structure is
+                game/<filename>.rpa. Ren'Py scans every .rpa in game/ at
+                startup, so scripts and assets inside the archive are picked
+                up automatically. The wrapping happens entirely client-side
+                with JSZip; the .rpa never leaves the browser.
      ====================================================================== */
 
   /**
@@ -256,40 +284,140 @@
   }
 
   /**
-   * Validate and launch a user-selected local game.zip as a Blob URL.
+   * Validate and launch a user-selected local .zip or .rpa file.
    * @param {File} file
    * @returns {void}
    */
   function handleUploadedFile(file) {
-    // Basic validation - check extension / mime
-    const nameOk = /\.zip$/i.test(file.name);
-    const mimeOk = !file.type || /zip/i.test(file.type);
-    if (!nameOk || !mimeOk) {
-      toast(`"${file.name}" doesn't look like a .zip. A Ren'Py mod ships as game.zip.`, 'err');
+    // Basic validation - check extension. We accept .zip and .rpa.
+    // MIME checks are unreliable for .rpa (browsers report "" or
+    // "application/octet-stream"), so we trust the extension.
+    const isZip = /\.zip$/i.test(file.name);
+    const isRpa = /\.rpa$/i.test(file.name);
+    if (!isZip && !isRpa) {
+      toast(`"${file.name}" isn't a .zip or .rpa. A Ren'Py mod ships as a game.zip or a .rpa archive.`, 'err');
       return;
     }
 
     // Revoke any previous blob URL to free memory
     if (state.gameZipURL && state.gameZipURL.startsWith('blob:')) {
       URL.revokeObjectURL(state.gameZipURL);
+      state.gameZipURL = null;
     }
 
-    const blobURL = URL.createObjectURL(file);
-    state.gameZipURL = blobURL;
+    const baseTitle = file.name.replace(/\.(zip|rpa)$/i, '');
+    const fmtLabel = isRpa ? '.rpa archive (auto-wrapped into game.zip)' : '.zip';
 
-    // Synthesize a mod descriptor for the UI
+    // Synthesize the mod descriptor up front so the UI can show it even
+    // during the (fast) wrapping step.
     state.activeMod = {
       id: 'local-' + Date.now(),
-      title: file.name.replace(/\.zip$/i, ''),
+      title: baseTitle,
       author: 'Local upload',
-      description: 'Loaded from your device. The file was never uploaded to any server.',
-      url: blobURL,
+      description: `Loaded from your device as ${fmtLabel}. The file never leaves your browser.`,
+      url: '',           // filled in below once the URL is resolved
       thumb: '',
-      _local: true
+      _local: true,
+      _format: isRpa ? 'rpa' : 'zip'
     };
 
-    toast(`Loaded "${file.name}" (${formatBytes(file.size)}). Booting…`, 'info');
-    bootRenpyRuntime(state.activeMod);
+    toast(`Preparing "${file.name}" (${formatBytes(file.size)})…`, 'info');
+
+    // Resolve the final game.zip URL (.zip -> direct blob; .rpa -> wrapped blob)
+    prepareGameZipFromFile(file)
+      .then((gameZipURL) => {
+        state.gameZipURL = gameZipURL;
+        state.activeMod.url = gameZipURL;
+        toast(`Loaded "${file.name}". Booting…`, 'info');
+        bootRenpyRuntime(state.activeMod);
+      })
+      .catch((err) => {
+        console.error(err);
+        toast(`Failed to prepare "${file.name}": ${err.message}`, 'err');
+        state.activeMod = null;
+      });
+  }
+
+  /* --------------------------------------------------------------------------
+     3b. game.zip URL resolution helpers (shared by upload + curated catalog)
+     -------------------------------------------------------------------------- */
+
+  /**
+   * Given a user-selected File, return the final game.zip URL the runtime
+   * should load.
+   *   - .zip  -> Blob URL of the file itself
+   *   - .rpa  -> Blob URL of a freshly-built game.zip containing game/<name>.rpa
+   * @param {File} file
+   * @returns {Promise<string>} blob: URL
+   */
+  async function prepareGameZipFromFile(file) {
+    if (/\.rpa$/i.test(file.name)) {
+      return wrapRpaBlobAsGameZip(file, file.name);
+    }
+    // .zip (and any other accepted type) is used as-is
+    return URL.createObjectURL(file);
+  }
+
+  /**
+   * Given a catalog mod descriptor, resolve the final game.zip URL.
+   *   - url ends in .rpa  -> fetch it, wrap it, return a blob: URL
+   *   - url ends in .zip  -> return url unchanged
+   *   - otherwise         -> return url unchanged (let the runtime decide)
+   * Curated .rpa URLs require CORS to be enabled on the hosting server.
+   * @param {object} mod
+   * @returns {Promise<string>}
+   */
+  async function prepareGameZipFromMod(mod) {
+    if (/\.rpa(\?|$)/i.test(mod.url)) {
+      return wrapRpaFromURL(mod.url, mod.title);
+    }
+    return mod.url;
+  }
+
+  /**
+   * Fetch a remote .rpa and wrap it into a game.zip blob URL.
+   * @param {string} rpaUrl
+   * @param {string} modTitle  (used for the fallback filename)
+   * @returns {Promise<string>} blob: URL
+   */
+  async function wrapRpaFromURL(rpaUrl, modTitle) {
+    if (!window.JSZip) {
+      throw new Error('JSZip is required to load .rpa files. Please reload the page.');
+    }
+    const resp = await fetch(rpaUrl, { mode: 'cors' });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} ${resp.statusText} fetching .rpa`);
+    }
+    const rpaBlob = await resp.blob();
+    // Derive a clean filename from the URL, falling back to the mod title
+    let rpaName = rpaUrl.split('/').pop().split('?')[0];
+    if (!/\.rpa$/i.test(rpaName)) {
+      rpaName = (modTitle || 'mod').replace(/[^a-z0-9_-]+/gi, '_') + '.rpa';
+    }
+    return wrapRpaBlobAsGameZip(rpaBlob, rpaName);
+  }
+
+  /**
+   * Wrap a Blob/File .rpa into a synthetic game.zip containing
+   * `game/<rpaFilename>.rpa`, then return a blob: URL for that zip.
+   * @param {Blob|File} rpaBlob
+   * @param {string} rpaFilename
+   * @returns {Promise<string>} blob: URL
+   */
+  async function wrapRpaBlobAsGameZip(rpaBlob, rpaFilename) {
+    if (!window.JSZip) {
+      throw new Error('JSZip is required to load .rpa files. Please reload the page (check your network connection to the CDN).');
+    }
+    const zip = new JSZip();
+    // Ren'Py expects every mod file to live under game/. A .rpa dropped
+    // into game/ is automatically scanned at startup; any .rpyc / .rpy
+    // scripts inside the archive are picked up and loaded.
+    zip.folder('game').file(rpaFilename, rpaBlob);
+    const gameZipBlob = await zip.generateAsync({
+      type: 'blob',
+      compression: 'STORE'   // .rpa is already compressed; no point re-deflating
+    });
+    return URL.createObjectURL(gameZipBlob);
   }
 
   /* =========================================================================
@@ -302,29 +430,49 @@
      ====================================================================== */
 
   /**
-   * Launch a mod: set state and boot the runtime (or reload if already up).
+   * Launch a mod: resolve its final game.zip URL (wrapping .rpa if needed),
+   * set state, and boot the runtime (or reload if already up).
    * @param {object} mod
-   * @returns {void}
+   * @returns {Promise<void>}
    */
-  function launchMod(mod) {
+  async function launchMod(mod) {
     if (!mod || !mod.url) {
       toast('This mod has no game.zip URL configured.', 'err');
       return;
     }
+
+    // Resolve the final game.zip URL. For .zip this is a passthrough;
+    // for .rpa we fetch + wrap client-side. This may throw on network/CORS
+    // errors, so we surface a toast and bail.
+    let resolvedURL;
+    try {
+      if (/\.rpa(\?|$)/i.test(mod.url)) {
+        toast(`Fetching & wrapping "${mod.title}" (.rpa)…`, 'info');
+      }
+      resolvedURL = await prepareGameZipFromMod(mod);
+    } catch (err) {
+      console.error(err);
+      toast(`Failed to prepare mod: ${err.message}`, 'err');
+      return;
+    }
+
     state.activeMod  = mod;
-    state.gameZipURL = mod.url;
+    state.gameZipURL = resolvedURL;
 
     // If Ren'Py is already running, the cleanest way to swap mods is a full
     // page reload (the Emscripten runtime can't be cleanly torn down). We
     // persist the chosen mod so it re-launches automatically after reload.
+    // NOTE: a blob: URL from this page is invalid after reload, so local
+    // uploads (both .zip and .rpa) cannot survive a reload - only
+    // http(s) catalog URLs can. The boot() resume logic filters accordingly.
     if (state.runtimeStarted) {
       try {
         sessionStorage.setItem('ddlc-web-launcher:pending', JSON.stringify({
-          modId:    mod.id || null,
-          gameZipURL: mod.url,
-          title:    mod.title,
-          author:   mod.author,
-          _local:   !!mod._local
+          modId:      mod.id || null,
+          gameZipURL: mod.url,  // store original URL; re-wrap on resume
+          title:      mod.title,
+          author:     mod.author,
+          _local:     !!mod._local
         }));
       } catch (_) { /* sessionStorage may be unavailable in some sandboxes */ }
       window.location.href = window.location.pathname;
