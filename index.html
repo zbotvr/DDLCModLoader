@@ -86,7 +86,8 @@
         </h1>
         <p class="catalog-view__subtitle">
           A browser-based player for Ren'Py 8 WebAssembly visual novel mods.
-          Pick a curated mod below, or drop in your own <code>game.zip</code>.
+          Pick a curated mod below, or drop in your own <code>game.zip</code>
+          or <code>.rpa</code> archive.
         </p>
       </header>
 
@@ -97,14 +98,16 @@
 
       <!-- Local file upload dropzone -->
       <section class="upload-dropzone" id="upload-dropzone" aria-label="Upload a local mod">
-        <input type="file" id="file-input" accept=".zip,application/zip,application/x-zip-compressed" hidden />
+        <input type="file" id="file-input" accept=".zip,.rpa,application/zip,application/x-zip-compressed,application/octet-stream" hidden />
         <div class="upload-dropzone__inner">
           <div class="upload-dropzone__icon" aria-hidden="true">&#x1F4E6;</div>
           <h3 class="upload-dropzone__title">Play your own mod</h3>
           <p class="upload-dropzone__text">
-            Drag &amp; drop your mod's <code>game.zip</code> here, or
+            Drag &amp; drop your mod's <code>game.zip</code> or
+            <code>.rpa</code> archive here, or
             <button type="button" id="browse-btn" class="upload-dropzone__link">browse</button>.
-            The file never leaves your browser.
+            <span class="upload-dropzone__hint">.zip files load as-is; .rpa files are auto-wrapped into a game.zip in your browser.</span>
+            The file never leaves your device.
           </p>
         </div>
       </section>
