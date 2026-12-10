@@ -1,0 +1,503 @@
+/* =============================================================================
+   Doki Doki Web Launcher - style.css
+   -----------------------------------------------------------------------------
+   Visual novel aesthetic: dark plum background, pastel pink + lavender accents,
+   soft shadows, rounded corners, and touch-friendly controls.
+   Mobile-first, scales up to desktop.
+   ========================================================================== */
+
+/* ----------------------------------------------------------------------------
+   1. Design tokens
+   ------------------------------------------------------------------------- */
+:root {
+  /* Backgrounds */
+  --bg-deep:        #140d1f;   /* page background */
+  --bg-panel:       #1f1530;   /* cards, top bar */
+  --bg-panel-2:     #271a3d;   /* hovered cards */
+  --bg-canvas:      #000000;   /* game canvas letterbox */
+
+  /* Pastel accents */
+  --pink:           #ff9ec7;   /* primary pink */
+  --pink-strong:    #ff6fae;
+  --pink-soft:      #ffd1e6;
+  --lavender:       #c4b5ff;   /* secondary accent */
+  --lavender-strong:#9d83ff;
+
+  /* Text */
+  --text:           #f5ecff;
+  --text-muted:     #b6a4d6;
+  --text-faint:     #7e6da0;
+
+  /* Status */
+  --ok:             #8be09b;
+  --warn:           #ffd166;
+  --err:            #ff7a93;
+
+  /* Misc */
+  --radius:         14px;
+  --radius-sm:      8px;
+  --shadow:         0 8px 28px rgba(0, 0, 0, 0.45);
+  --shadow-soft:    0 4px 14px rgba(0, 0, 0, 0.30);
+  --transition:     180ms ease;
+  --topbar-h:       56px;
+}
+
+/* ----------------------------------------------------------------------------
+   2. Reset + base
+   ------------------------------------------------------------------------- */
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", "Inter", "Helvetica Neue", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(1200px 600px at 80% -10%, rgba(196, 181, 255, 0.18), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(255, 158, 199, 0.16), transparent 60%),
+    var(--bg-deep);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* Header (top bar) + main + footer stack vertically; main grows. */
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+button { font-family: inherit; }
+
+a { color: var(--pink); }
+
+code {
+  font-family: "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.92em;
+  background: rgba(196, 181, 255, 0.12);
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--lavender);
+}
+
+.is-hidden { display: none !important; }
+
+/* ----------------------------------------------------------------------------
+   3. Top control bar
+   ------------------------------------------------------------------------- */
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  background: rgba(31, 21, 48, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(196, 181, 255, 0.18);
+}
+
+.top-bar__title {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.top-bar__brand {
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.3px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-bar__mod-name {
+  font-size: 12px;
+  color: var(--pink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-bar__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.top-bar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(196, 181, 255, 0.25);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), transform var(--transition);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.top-bar__btn:hover  { background: #322347; border-color: var(--lavender); }
+.top-bar__btn:active { transform: translateY(1px); }
+
+.top-bar__btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--lavender);
+}
+
+.top-bar__btn--accent {
+  background: linear-gradient(135deg, var(--pink-strong), var(--pink));
+  border-color: transparent;
+  color: #1a0f24;
+}
+
+.top-bar__btn--accent:hover { background: linear-gradient(135deg, var(--pink), var(--pink-strong)); }
+
+.top-bar__btn .icon { font-size: 14px; }
+
+/* On very narrow screens we hide button labels, keeping just icons. */
+@media (max-width: 640px) {
+  .top-bar__btn .label { display: none; }
+  .top-bar__btn { padding: 0 10px; }
+  .top-bar__brand { font-size: 13px; }
+}
+
+/* ----------------------------------------------------------------------------
+   4. Loading overlay + progress bar
+   ------------------------------------------------------------------------- */
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 13, 31, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: opacity 250ms ease, visibility 250ms ease;
+}
+
+.loading-overlay[aria-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loading-overlay__panel {
+  width: min(420px, 86vw);
+  padding: 28px 26px;
+  background: var(--bg-panel);
+  border: 1px solid rgba(196, 181, 255, 0.22);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.loading-overlay__title {
+  margin: 0 0 18px;
+  font-size: 18px;
+  color: var(--pink-soft);
+  letter-spacing: 0.3px;
+}
+
+.loading-overlay__bar {
+  height: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(196, 181, 255, 0.18);
+}
+
+.loading-overlay__fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--lavender-strong), var(--pink));
+  border-radius: 999px;
+  transition: width 250ms ease;
+  box-shadow: 0 0 10px rgba(255, 158, 199, 0.6);
+}
+
+.loading-overlay__status {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  min-height: 18px;
+}
+
+/* ----------------------------------------------------------------------------
+   5. Main + catalog view
+   ------------------------------------------------------------------------- */
+.app-main { flex: 1 0 auto; }
+
+.catalog-view {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 32px 18px 48px;
+}
+
+.catalog-view__header { text-align: center; margin-bottom: 28px; }
+
+.catalog-view__title {
+  margin: 0 0 8px;
+  font-size: clamp(28px, 5vw, 44px);
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.catalog-view__title-accent {
+  background: linear-gradient(135deg, var(--pink-strong), var(--lavender-strong));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.catalog-view__subtitle {
+  margin: 0 auto;
+  max-width: 640px;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+/* Mod grid -----------------------------------------------------------------*/
+.mod-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 18px;
+  margin-bottom: 36px;
+}
+
+.mod-card {
+  position: relative;
+  background: var(--bg-panel);
+  border: 1px solid rgba(196, 181, 255, 0.16);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+}
+
+.mod-card:hover,
+.mod-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--pink);
+  box-shadow: var(--shadow);
+  outline: none;
+}
+
+.mod-card__thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+  background: linear-gradient(135deg, #2a1f44, #3a2557);
+}
+
+.mod-card__thumb--placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 42px;
+  color: var(--lavender);
+}
+
+.mod-card__body {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+
+.mod-card__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mod-card__author {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lavender);
+}
+
+.mod-card__desc {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  flex: 1 1 auto;
+}
+
+.mod-card__cta {
+  margin-top: 10px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--pink-strong), var(--pink));
+  color: #1a0f24;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: center;
+}
+
+/* Upload dropzone ----------------------------------------------------------*/
+.upload-dropzone {
+  border: 2px dashed rgba(196, 181, 255, 0.35);
+  border-radius: var(--radius);
+  background: rgba(31, 21, 48, 0.6);
+  padding: 28px 20px;
+  text-align: center;
+  transition: border-color var(--transition), background var(--transition), transform var(--transition);
+}
+
+.upload-dropzone.is-dragover {
+  border-color: var(--pink);
+  background: rgba(255, 158, 199, 0.10);
+  transform: scale(1.01);
+}
+
+.upload-dropzone__icon { font-size: 36px; }
+
+.upload-dropzone__title {
+  margin: 8px 0 4px;
+  font-size: 17px;
+  color: var(--pink-soft);
+}
+
+.upload-dropzone__text {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.upload-dropzone__link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--pink);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ----------------------------------------------------------------------------
+   6. Game view + canvas
+   ------------------------------------------------------------------------- */
+.game-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  min-height: calc(100vh - var(--topbar-h));
+  min-height: calc(100dvh - var(--topbar-h));
+}
+
+.game-canvas {
+  background: var(--bg-canvas);
+  border: 1px solid rgba(196, 181, 255, 0.18);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  /* Ren'Py resizes this via JS; we keep an aspect-ratio fallback. */
+  max-width: 100%;
+  max-height: calc(100dvh - var(--topbar-h) - 24px);
+  touch-action: none;   /* let the game handle touch directly */
+  outline: none;
+}
+
+/* ----------------------------------------------------------------------------
+   7. Toast notifications
+   ------------------------------------------------------------------------- */
+.toast-container {
+  position: fixed;
+  z-index: 200;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, 92vw);
+}
+
+.toast {
+  pointer-events: auto;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-2);
+  border: 1px solid rgba(196, 181, 255, 0.25);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.4;
+  animation: toast-in 220ms ease-out;
+  word-wrap: break-word;
+}
+
+.toast--ok    { border-left: 4px solid var(--ok); }
+.toast--err   { border-left: 4px solid var(--err); }
+.toast--info  { border-left: 4px solid var(--lavender); }
+.toast--warn  { border-left: 4px solid var(--warn); }
+
+.toast.is-leaving { animation: toast-out 220ms ease-in forwards; }
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toast-out {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(8px); }
+}
+
+@media (max-width: 640px) {
+  .toast-container { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+}
+
+/* ----------------------------------------------------------------------------
+   8. Legal footer
+   ------------------------------------------------------------------------- */
+.legal-footer {
+  flex-shrink: 0;
+  padding: 22px 18px 28px;
+  background: rgba(20, 13, 31, 0.7);
+  border-top: 1px solid rgba(196, 181, 255, 0.12);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.legal-footer__line { margin: 0 0 8px; max-width: 880px; margin-left: auto; margin-right: auto; }
+.legal-footer__line:last-child { margin-bottom: 0; }
+.legal-footer__line--muted { color: var(--text-faint); font-size: 11.5px; }
+
+.legal-footer strong { color: var(--pink-soft); }
+.legal-footer a      { color: var(--lavender); }
+
+/* ----------------------------------------------------------------------------
+   9. Reduced motion
+   ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

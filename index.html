@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <!--
+    Responsive viewport: `viewport-fit=cover` lets us use the full mobile
+    screen including notches; `user-scalable=no` avoids accidental zoom
+    while the player taps through the visual novel.
+  -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1326" />
+  <meta name="description" content="A browser-based launcher for Ren'Py 8 WebAssembly visual novel mods. Load curated mods or your own local game.zip and play in the browser." />
+  <title>Doki Doki Web Launcher - Ren'Py 8 Web Mod Player</title>
+
+  <link rel="stylesheet" href="style.css" />
+
+  <!--
+    JSZip is used only for bundling multiple Ren'Py save files into one
+    downloadable .zip backup. We load it from a CDN; the launcher still
+    works without it (saves fall back to per-file JSON downloads).
+  -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+
+  <!-- ============================================================
+       TOP CONTROL BAR
+       Visible at all times. Holds the back-to-catalog button, the
+       active mod title, and the save-management + fullscreen controls.
+       ============================================================ -->
+  <header class="top-bar" role="banner">
+    <button id="back-to-catalog-btn" class="top-bar__btn top-bar__btn--ghost" type="button" aria-label="Return to mod catalog">
+      <span class="icon" aria-hidden="true">&larr;</span>
+      <span class="label">Mods</span>
+    </button>
+
+    <div class="top-bar__title">
+      <span class="top-bar__brand">Doki Doki Web Launcher</span>
+      <span id="active-mod-name" class="top-bar__mod-name" aria-live="polite"></span>
+    </div>
+
+    <div class="top-bar__controls">
+      <button id="fullscreen-btn" class="top-bar__btn" type="button" title="Toggle fullscreen" aria-label="Toggle fullscreen">
+        <span class="icon" aria-hidden="true">&#x26F6;</span>
+        <span class="label">Fullscreen</span>
+      </button>
+      <button id="export-saves-btn" class="top-bar__btn top-bar__btn--accent" type="button" title="Download a backup of all saves for this mod" aria-label="Export saves">
+        <span class="icon" aria-hidden="true">&#x2B07;</span>
+        <span class="label">Export Saves</span>
+      </button>
+      <button id="import-saves-btn" class="top-bar__btn" type="button" title="Restore a save backup" aria-label="Import saves">
+        <span class="icon" aria-hidden="true">&#x2B06;</span>
+        <span class="label">Import Saves</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       LOADING PROGRESS BAR
+       Wired to Ren'Py's Module.setStatus / Emscripten progress events.
+       Hidden once the runtime reports it is ready.
+       ============================================================ -->
+  <div id="loading-overlay" class="loading-overlay" aria-hidden="false">
+    <div class="loading-overlay__panel">
+      <h2 id="loading-title" class="loading-overlay__title">Preparing launcher…</h2>
+      <div class="loading-overlay__bar">
+        <div id="loading-bar-fill" class="loading-overlay__fill" style="width: 0%"></div>
+      </div>
+      <p id="loading-status" class="loading-overlay__status">Initializing</p>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MAIN VIEWPORT
+       Two stacked sections, toggled by .is-hidden:
+         - #catalog-view : the mod picker + upload dropzone
+         - #game-view    : the Ren'Py <canvas>
+       ============================================================ -->
+  <main id="app-main" class="app-main">
+
+    <!-- ---------- CATALOG VIEW ---------- -->
+    <section id="catalog-view" class="catalog-view">
+      <header class="catalog-view__header">
+        <h1 class="catalog-view__title">
+          <span class="catalog-view__title-accent">Doki Doki</span> Web Launcher
+        </h1>
+        <p class="catalog-view__subtitle">
+          A browser-based player for Ren'Py 8 WebAssembly visual novel mods.
+          Pick a curated mod below, or drop in your own <code>game.zip</code>.
+        </p>
+      </header>
+
+      <!-- Curated mod grid is populated by app.js from the MOD_CATALOG array -->
+      <section id="mod-grid" class="mod-grid" aria-label="Curated mods">
+        <!-- Mod cards injected by JS -->
+      </section>
+
+      <!-- Local file upload dropzone -->
+      <section class="upload-dropzone" id="upload-dropzone" aria-label="Upload a local mod">
+        <input type="file" id="file-input" accept=".zip,application/zip,application/x-zip-compressed" hidden />
+        <div class="upload-dropzone__inner">
+          <div class="upload-dropzone__icon" aria-hidden="true">&#x1F4E6;</div>
+          <h3 class="upload-dropzone__title">Play your own mod</h3>
+          <p class="upload-dropzone__text">
+            Drag &amp; drop your mod's <code>game.zip</code> here, or
+            <button type="button" id="browse-btn" class="upload-dropzone__link">browse</button>.
+            The file never leaves your browser.
+          </p>
+        </div>
+      </section>
+    </section>
+
+    <!-- ---------- GAME VIEW ---------- -->
+    <section id="game-view" class="game-view is-hidden">
+      <!--
+        Ren'Py Web renders into this canvas. The Emscripten Module is
+        configured in app.js to attach to #canvas.
+      -->
+      <canvas id="canvas" class="game-canvas" tabindex="0" aria-label="Visual novel game viewport"></canvas>
+    </section>
+
+  </main>
+
+  <!-- Hidden input used by the "Import Saves" button -->
+  <input type="file" id="import-saves-input" accept=".zip,.json,application/zip,application/json" hidden />
+
+  <!-- ============================================================
+       TOAST NOTIFICATIONS
+       app.js appends <div class="toast"> children here.
+       ============================================================ -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- ============================================================
+       FOOTER / LEGAL DISCLAIMER
+       ============================================================ -->
+  <footer class="legal-footer" role="contentinfo">
+    <p class="legal-footer__line">
+      <strong>Intellectual Property Notice.</strong>
+      This launcher does not host, bundle, or distribute any copyrighted
+      base game assets, characters, scripts, audio, or artwork from
+      <em>Doki Doki Literature Club</em> or any other commercial title.
+    </p>
+    <p class="legal-footer__line">
+      All mods loaded through this tool are provided by the user or by
+      their respective authors. Users are solely responsible for ensuring
+      any mod they load complies with
+      <a href="https://teamsalvato.com/ip-guidelines/" target="_blank" rel="noopener noreferrer">Team Salvato's Intellectual Property Guidelines</a>
+      and with the license of every asset shipped inside the mod's <code>game.zip</code>.
+    </p>
+    <p class="legal-footer__line legal-footer__line--muted">
+      Ren'Py is &copy; Tom Rothamel and contributors, distributed under the
+      MIT / LGPL license. This launcher is an independent front-end and is
+      not affiliated with Team Salvato or the Ren'Py project.
+    </p>
+  </footer>
+
+  <!-- App logic; loaded as a normal script (non-module) so it can run before
+       the Ren'Py runtime scripts are injected by app.js. -->
+  <script src="app.js"></script>
+</body>
+</html>
